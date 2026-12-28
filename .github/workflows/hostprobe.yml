@@ -1,0 +1,34 @@
+name: hostprobe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: curl probes
+        run: |
+          echo "runner ip=$(curl -sS -m 10 https://api.ipify.org || true) date=$(date -u +%FT%TZ)"
+          UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+          for u in "https://api.bitfifinance.com/health" "https://api.bitfifinance.com/public/landing-stats" "https://api.bitfi.finance/health" "https://bitfi-api.onrender.com/health" "https://uultqefwalhxvmcyzihl.supabase.co/auth/v1/settings"; do
+            echo "--- $u"
+            curl -sS -m 12 -L -o /tmp/hb -w 'code=%{http_code} t=%{time_total} size=%{size_download} final=%{url_effective}\n' -H "User-Agent: $UA" -H 'Accept: application/json, text/plain, */*' -H 'Accept-Language: en-US,en;q=0.9' -H 'Origin: https://bitfifinance.com' -H 'Referer: https://bitfifinance.com/' -H 'sec-ch-ua: "Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"' -H 'sec-ch-ua-mobile: ?0' -H 'sec-ch-ua-platform: "Windows"' "$u" || true
+            head -c 160 /tmp/hb; echo
+          done
+      - name: node fetch probes
+        run: |
+          cat > /tmp/hp.mjs <<'JS'
+          import dns from 'node:dns';
+          dns.setDefaultResultOrder('ipv4first');
+          const UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+          const H={'user-agent':UA,'accept':'application/json, text/plain, */*','accept-language':'en-US,en;q=0.9','sec-ch-ua':'"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"','sec-ch-ua-mobile':'?0','sec-ch-ua-platform':'"Windows"','origin':'https://bitfifinance.com','referer':'https://bitfifinance.com/'};
+          const tests=[['api.health','https://api.bitfifinance.com/health',{}],['api.landing','https://api.bitfifinance.com/public/landing-stats',{}],['api.health.default','https://api.bitfifinance.com/health',{headers:{}}],['api.bitfi.finance','https://api.bitfi.finance/health',{}],['render','https://bitfi-api.onrender.com/health',{}],['sb.settings','https://uultqefwalhxvmcyzihl.supabase.co/auth/v1/settings',{}]];
+          for (const [name,url,o] of tests){ const t=Date.now(); try{ const ac=new AbortController(); const tm=setTimeout(()=>ac.abort(),6000); const r=await fetch(url,{headers:H,redirect:'manual',signal:ac.signal,...o}); const b=await r.text(); clearTimeout(tm); console.log('NODEPROBE',name,r.status,Date.now()-t,'ms',b.slice(0,100).replace(/\s+/g,' ')); }catch(e){ console.log('NODEPROBE',name,'ERR',e.name,e.cause&&(e.cause.code||e.cause.message),Date.now()-t,'ms'); } }
+          JS
+          node /tmp/hp.mjs
