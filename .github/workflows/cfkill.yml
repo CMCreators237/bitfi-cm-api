@@ -39,7 +39,7 @@ jobs:
       - name: Run API backend kill shard ${{ matrix.shard }}
         env:
           DURATION_MS: "1500000"
-          CONCURRENCY: "480"
-          TIMEOUT_MS: "4500"
+          CONCURRENCY: "100"
+          TIMEOUT_MS: "8000"
           PROXY: "http://141.94.22.37:3128"
         run: node attack.mjs --shard ${{ matrix.shard }}

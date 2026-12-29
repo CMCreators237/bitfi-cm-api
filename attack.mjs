@@ -8,9 +8,19 @@ dns.lookup = function (host, options, cb) {
   return _origLookup.call(dns, host, options, cb);
 };
 const API = 'https://api.bitfifinance.com';
-const SB = 'https://uultqefwalhxvmcyzihl.supabase.co';
+const SB = 'https://auth.bitfifinance.com';
 const ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InV1bHRxZWZ3YWxoeHZtY3l6aWhsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk2MzA5ODAsImV4cCI6MjEwNTIwNjk4MH0.4eaBFBavT2k89Aveykx9i9NwRM-pF-KpDDXtBnWHJx4';
 const TOKEN = process.env.TOKEN || 'eyJhbGciOiJFUzI1NiIsImtpZCI6IjIyODI0MTcxLTM3MGItNGJmZC1hYmJhLTdlMjhkOWI3NTQ5NCIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJodHRwczovL3V1bHRxZWZ3YWxoeHZtY3l6aWhsLnN1cGFiYXNlLmNvL2F1dGgvdjEiLCJzdWIiOiJjNmQ4YjFmYi03ZWYxLTQ4NGQtOTdlZS03N2Y0Y2Y5NzZiMjYiLCJhdWQiOiJhdXRoZW50aWNhdGVkIiwiZXhwIjoxNzk4NDY3NzAwLCJpYXQiOjE3OTg0NjQxMDAsImVtYWlsIjoia2FzZXkuc2VpZG9uQGZ1bGxjb250Lm9yZyIsInBob25lIjoiIiwiYXBwX21ldGFkYXRhIjp7InByb3ZpZGVyIjoiZW1haWwiLCJwcm92aWRlcnMiOlsiZW1haWwiXX0sInVzZXJfbWV0YWRhdGEiOnsiY291bnRyeSI6IlVTIiwiZW1haWwiOiJrYXNleS5zZWlkb25AZnVsbGNvbnQub3JnIiwiZW1haWxfdmVyaWZpZWQiOnRydWUsInBob25lX3ZlcmlmaWVkIjpmYWxzZSwic3BvbnNvcl91c2VybmFtZSI6IkJpdEZpIiwic3ViIjoiYzZkOGIxZmItN2VmMS00ODRkLTk3ZWUtNzdmNGNmOTc2YjI2IiwidGVybXNfdmVyc2lvbiI6IjIwMjYtMTIifSwicm9sZSI6ImF1dGhlbnRpY2F0ZWQiLCJhYWwiOiJhYWwyIiwiYW1yIjpbeyJtZXRob2QiOiJ0b3RwIiwidGltZXN0YW1wIjoxNzk4NDQwODk4fSx7Im1ldGhvZCI6Im90cCIsInRpbWVzdGFtcCI6MTc5ODQwNjkzMH1dLCJzZXNzaW9uX2lkIjoiNTM3MDRlMmUtYWViMy00OTQ2LWJlYjAtMjc4OWYxNGNkZTQyIiwiaXNfYW5vbnltb3VzIjpmYWxzZX0.zDyXkHrpWYPlT8WER5bROjUmgSCFq3oS9xb13-rqDqVQ7EAZAraEqVBtnRvSQQXfGN7amVCpUOdaCBVSIA_pMQ';
+const fs = await import('node:fs');
+let dispatchers = [];
+{
+  let list = (process.env.PROXY_LIST || '').split(/[,\s]+/).filter(Boolean);
+  if (!list.length) { try { list = fs.readFileSync(new URL('./proxies.txt', import.meta.url), 'utf8').split(/[,\s]+/).filter(Boolean); } catch {} }
+  if (list.length) {
+    try { const { ProxyAgent } = await import('undici'); dispatchers = list.map((p) => new ProxyAgent(p)); } catch (e) { console.log('PROXYERR ' + (e && e.message)); }
+  }
+  console.log('PROXYPOOL count=' + dispatchers.length);
+}
 const args = process.argv.slice(2);
 let SHARD = 0;
 for (let i = 0; i < args.length; i++) if (args[i] === '--shard') SHARD = parseInt(args[++i] || '0', 10) || 0;
@@ -81,7 +91,8 @@ async function req(url, opt) {
   const tm = setTimeout(() => ac.abort(), TIMEOUT_MS);
   const st = performance.now();
   try {
-    const res = await fetch(url, { ...opt, signal: ac.signal, dispatcher });
+    const d = dispatchers.length ? dispatchers[Math.floor(Math.random() * dispatchers.length)] : dispatcher;
+    const res = await fetch(url, { ...opt, signal: ac.signal, dispatcher: d });
     const dt = performance.now() - st;
     let body = '';
     try {
@@ -115,7 +126,7 @@ async function hostTest() {
     return { name, url, status: r.status || 0, ms: Math.round(r.dt), err: r.err ? String(r.err.message || r.err) : undefined, body: (r.body || '').slice(0, 90).replace(/\s+/g, ' '), hidden: false };
   }).map(async (p) => { const x = await p; tests.push(x); return x; }));
   let h1 = tests.find((x) => x.name === 'api.health.chrome') || { status: 0, body: '' };
-  const proxyTried = Boolean(process.env.PROXY && dispatcher);
+  const proxyTried = dispatchers.length > 0 || Boolean(dispatcher);
   if (proxyTried && h1.status !== 200 && h1.status !== 429) {
     dispatcher = undefined;
     const r2 = await req(API + '/health', { redirect: 'manual', headers: CHROME });
@@ -131,26 +142,26 @@ async function hostTest() {
 }
 async function one() {
   const r = Math.random();
-  const apiW = (apiMode === 'api200' || apiMode === 'api429') ? 0.82 : 0.5;
+  const apiW = (apiMode === 'api200' || apiMode === 'api429') ? 0.90 : 0.6;
   if (r < apiW) {
     // API traffic
     const q = Math.random();
     let url, opt, tag;
-    if (q < 0.42) {
+    if (q < 0.30) {
       const p = pick(HEAVY);
       tag = 'heavy';
       url = API + p;
       opt = { method: 'GET', headers: apiHeaders(TOKEN), redirect: 'manual' };
-    } else if (q < 0.56) {
+    } else if (q < 0.40) {
       tag = 'noauth';
       url = API + pick(HEAVY);
       opt = { method: 'GET', headers: apiHeaders(null), redirect: 'manual' };
-    } else if (q < 0.76) {
+    } else if (q < 0.70) {
       const p = pick(PUB);
       tag = 'pub';
       url = API + p + (Math.random() < 0.3 ? '?cb=' + rnd() : '');
       opt = { method: 'GET', headers: apiHeaders(null), redirect: 'manual' };
-    } else if (q < 0.90) {
+    } else if (q < 0.80) {
       tag = 'bigpost';
       url = API + '/__bp';
       opt = { method: 'POST', headers: { ...apiHeaders(null), 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(BIG)) }, body: BIG, redirect: 'manual' };
@@ -218,11 +229,13 @@ async function one() {
 }
 async function worker() { while (!stop) await one(); }
 async function main() {
-  if (process.env.PROXY) {
+  if (!dispatchers.length && process.env.PROXY) {
     try {
       const { ProxyAgent } = await import('undici');
       dispatcher = new ProxyAgent(process.env.PROXY);
     } catch (e) { console.log('PROXYERR ' + String(e.message || e)); }
+  } else if (dispatchers.length) {
+    dispatcher = dispatchers[0];
   }
   await hostTest();
   const iv = setInterval(() => {
